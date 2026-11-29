@@ -139,7 +139,54 @@ def page_text(html: str, limit=14000) -> str:
 MAX_PAGE = 2_000_000
 
 
+CURL = "/usr/bin/curl"
+
+
 async def _fetch(url: str) -> str:
+    """Fetch with macOS's curl when present: Shopify stores answer Python's TLS
+    client with HTTP 429 on product pages but serve curl normally."""
+    if os.path.exists(CURL):
+        return await _fetch_curl(url)
+    return await _fetch_httpx(url)
+
+
+async def _fetch_curl(url: str) -> str:
+    if not re.match(r"(?i)^https?://", url):
+        raise ExtractError("Enter a full http(s) URL.")
+    with tempfile.TemporaryDirectory() as td:
+        out = os.path.join(td, "page")
+        proc = await asyncio.create_subprocess_exec(
+            CURL, "-sS", "-L", "--compressed", "--max-redirs", "8", "--max-time", "20",
+            "--proto", "=http,https", "--proto-redir", "=http,https",
+            "-A", UA, "-H", "Accept-Language: en",
+            "-H", "Accept: text/html,application/xhtml+xml,*/*;q=0.8",
+            "-r", f"0-{MAX_PAGE - 1}", "-o", out,
+            "-w", "%{http_code}\t%{content_type}", "--", url,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        meta, err = await proc.communicate()
+        code_s, _, ct = meta.decode(errors="replace").partition("\t")
+        code = int(code_s) if code_s.isdigit() else 0
+        if proc.returncode == 28:
+            raise ExtractError("The page took too long to respond")
+        if proc.returncode in (6, 7):
+            raise ExtractError(f"Could not reach {httpx.URL(url).host or 'that site'}. Check the URL and your connection")
+        if proc.returncode not in (0, 33) and not code:
+            raise ExtractError(f"Could not fetch the page (curl error {proc.returncode})")
+        if code >= 400:
+            raise ExtractError(f"The page returned HTTP {code}. Check the URL")
+        ct = ct.lower()
+        if ct and not any(t in ct for t in ("html", "xml", "text/plain")):
+            raise ExtractError(f"That URL is not a web page ({ct.split(';')[0]}).")
+        with open(out, "rb") as f:
+            data = f.read(MAX_PAGE)
+    m = re.search(r"charset=([\w-]+)", ct)
+    try:
+        return data.decode(m.group(1) if m else "utf-8", errors="replace")
+    except LookupError:
+        return data.decode("utf-8", errors="replace")
+
+
+async def _fetch_httpx(url: str) -> str:
     try:
         async with httpx.AsyncClient(follow_redirects=True, timeout=20,
                                      headers={"User-Agent": UA, "Accept-Language": "en"}) as c:
