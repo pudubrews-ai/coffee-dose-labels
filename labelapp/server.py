@@ -7,7 +7,7 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
-from . import capabilities, config as C, designs, extract
+from . import capabilities, config as C, designs, extract, freetext
 from .designs.common import fmt_date, fmt_dose
 from .printer import PrinterError, printer
 
@@ -26,6 +26,9 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost
 
 
 class Label(BaseModel):
+    mode: str = "coffee"          # "coffee" or "text" (free text)
+    text: str | None = None
+    align: str = "center"         # free text only: "left" or "center"
     design: str = "classic"
     roaster: str | None = None
     coffee_name: str | None = None
@@ -53,6 +56,11 @@ class UrlReq(BaseModel):
 
 
 def render_label(l: Label):
+    if l.mode == "text":
+        try:
+            return freetext.render(l.text or "", "left" if l.align == "left" else "center")
+        except freetext.FreeTextError as e:
+            raise HTTPException(422, str(e))
     try:
         return designs.render(l.design, l.model_dump())
     except KeyError:
@@ -143,7 +151,10 @@ async def extract_image(file: UploadFile = File(...)):
 
 @app.post("/api/print")
 async def print_label(l: Label):
-    if not fmt_dose(l.model_dump()):         # same parsing as the preview (accepts '17,5')
+    if l.mode == "text":
+        if not (l.text or "").strip():
+            raise HTTPException(400, "Enter the label text first.")
+    elif not fmt_dose(l.model_dump()):       # same parsing as the preview (accepts '17,5')
         raise HTTPException(400, "Dose in grams is required (a number above 0, up to 1000).")
     if not 1 <= l.copies <= 50:
         raise HTTPException(400, "Copies must be between 1 and 50.")

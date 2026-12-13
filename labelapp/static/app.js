@@ -1,9 +1,10 @@
 const $ = s => document.querySelector(s);
 const FIELDS = [...document.querySelectorAll('[data-f]')];
 let design = localStorage.getItem('design') || 'classic';
+let mode = 'coffee', align = 'center';   // free text mode state (persisted in labelForm)
 
 const data = () => {
-  const o = {design, copies: Math.max(1, parseInt($('#copies').value) || 1)};
+  const o = {design, mode, text: $('#text').value, align, copies: Math.max(1, parseInt($('#copies').value) || 1)};
   FIELDS.forEach(i => o[i.dataset.f] = i.value.trim() || null);
   if (o.dose) o.dose = o.dose.replace(',', '.');   // '17,5' -> '17.5' (a number input would read it as 175)
   return o;
@@ -16,7 +17,9 @@ function schedulePreview() { clearTimeout(timer); timer = setTimeout(updatePrevi
 async function updatePreview() {
   const my = ++seq;
   const r = await fetch('/api/preview', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data())});
-  if (!r.ok || my !== seq) return;
+  if (my !== seq) return;
+  show($('#preview-msg'), r.ok ? '' : await errMsg(r, 'Preview failed'), 'err');
+  if (!r.ok) return;
   const url = URL.createObjectURL(await r.blob());
   const img = $('#preview'); const old = img.src; img.src = url; if (old.startsWith('blob:')) URL.revokeObjectURL(old);
 }
@@ -25,7 +28,7 @@ const KEY = 'labelForm';
 let sealEdited = false;
 const saved = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { return {}; } })();
 function save() {
-  const o = {copies: $('#copies').value, sealEdited};
+  const o = {copies: $('#copies').value, sealEdited, mode, text: $('#text').value, align};
   FIELDS.forEach(i => { if (i.dataset.f !== 'seal_date' || sealEdited) o[i.dataset.f] = i.value; });
   localStorage.setItem(KEY, JSON.stringify(o));
 }
@@ -34,7 +37,29 @@ if (saved.copies) $('#copies').value = saved.copies;
 if (saved.sealEdited && saved.seal_date) { $('#seal_date').value = saved.seal_date; sealEdited = true; }
 FIELDS.forEach(i => i.addEventListener('input', () => { if (i.dataset.f === 'seal_date') sealEdited = true; save(); schedulePreview(); }));
 $('#copies').addEventListener('input', () => { save(); schedulePreview(); });
+$('#text').addEventListener('input', () => { save(); schedulePreview(); });
+
+/* ---- mode switch (Coffee / Free text): only toggles visibility, never touches the coffee fields ---- */
+function applyMode() {
+  const text = mode === 'text';
+  document.querySelectorAll('.coffee-only').forEach(el => el.hidden = text);
+  document.querySelectorAll('.text-only').forEach(el => el.hidden = !text);
+  $('main').classList.toggle('text', text);
+  $('#side-title').textContent = text ? 'Print' : '3. Dose & print';
+  $('#clear').title = text ? 'Clear the label text' : 'Clear coffee fields and dose (keeps design)';
+  document.querySelectorAll('[name=mode]').forEach(r => { r.checked = r.value === mode; r.parentNode.classList.toggle('on', r.checked); });
+  document.querySelectorAll('[name=align]').forEach(r => { r.checked = r.value === align; r.parentNode.classList.toggle('on', r.checked); });
+  show($('#print-msg'), '');
+}
+if (saved.mode === 'text') mode = 'text';
+if (saved.align === 'left') align = 'left';
+if (saved.text) $('#text').value = saved.text;
+document.querySelectorAll('[name=mode]').forEach(r => r.onchange = () => { mode = r.value; applyMode(); save(); updatePreview(); });
+document.querySelectorAll('[name=align]').forEach(r => r.onchange = () => { align = r.value; applyMode(); save(); updatePreview(); });
+applyMode();
+
 $('#clear').onclick = () => {
+  if (mode === 'text') { $('#text').value = ''; save(); updatePreview(); return; }
   FIELDS.forEach(i => { if (i.dataset.f !== 'seal_date') i.value = ''; });
   save(); updatePreview();
 };
@@ -189,7 +214,8 @@ let printing = false;
 $('#print').onclick = async () => {
   const d = data(), msg = $('#print-msg');
   const g = Number(d.dose), n = Number($('#copies').value);
-  if (!d.dose || !(g > 0 && g <= 1000)) {
+  if (mode === 'text' && !d.text.trim()) { show(msg, 'Enter the label text first.', 'err'); $('#text').focus(); return; }
+  if (mode === 'coffee' && (!d.dose || !(g > 0 && g <= 1000))) {
     show(msg, d.dose ? 'The dose must be a number of grams above 0 and up to 1000.' : 'Enter the dose in grams first.', 'err');
     $('#dose').focus(); return;
   }
@@ -202,7 +228,7 @@ $('#print').onclick = async () => {
     const r = await fetch('/api/print', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(d)});
     if (!r.ok) throw new Error(await errMsg(r, 'Print failed'));
     const j = await r.json();
-    show(msg, `Printed ${j.printed} label(s). Change the dose to print another batch.`, 'ok');
+    show(msg, `Printed ${j.printed} label(s).${mode === 'text' ? '' : ' Change the dose to print another batch.'}`, 'ok');
   } catch (e) { show(msg, e.message, 'err'); }
   finally { clearInterval(poll); printing = false; $('#print').disabled = false; refreshStatus(); }
 };

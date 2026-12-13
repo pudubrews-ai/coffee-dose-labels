@@ -8,8 +8,9 @@ main{display:flex;gap:20px;padding:20px 24px;max-width:1240px;margin:0 auto;flex
 .col{flex:1 1 440px;display:flex;flex-direction:column;gap:20px;min-width:0}
 .card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 3px rgba(0,0,0,.08)}
 .row{display:flex;gap:8px}
-input{width:100%;padding:8px 10px;border:1px solid #cfc7bd;border-radius:6px;font:inherit;background:#fff}
-input:focus{outline:2px solid #b5651d;border-color:#b5651d}
+input,textarea{width:100%;padding:8px 10px;border:1px solid #cfc7bd;border-radius:6px;font:inherit;background:#fff}
+textarea{padding:8px 10px;border:1px solid #cfc7bd;border-radius:6px;font:inherit;resize:vertical;min-height:80px}
+input:focus,textarea:focus{outline:2px solid #b5651d;border-color:#b5651d}
 label{display:flex;flex-direction:column;gap:3px;font-size:12px;color:#6b6157}
 .grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .wide{grid-column:1/-1}
@@ -51,3 +52,14 @@ button.small{float:right;padding:2px 10px;font-size:12px}
 .picker-msg{color:#a8551a}.picker-msg.ok{color:#6b6157}
 .picker-help{font-size:11px;color:#8a7f74;flex-basis:100%}
 .note{font-size:13px;color:#6b6157;padding:2px 0}
+
+.modebar{display:flex;gap:0;padding:12px 24px 0;max-width:1240px;margin:0 auto}
+.modebar label{flex-direction:row;align-items:center;gap:6px;padding:6px 18px;border:1px solid #b5651d;font-size:14px;color:#8a4a10;cursor:pointer;background:#fff}
+.modebar label:first-child{border-radius:6px 0 0 6px}.modebar label:last-child{border-radius:0 6px 6px 0;border-left:0}
+.modebar label.on{background:#b5651d;color:#fff}
+.modebar input{width:auto;position:absolute;opacity:0;pointer-events:none}
+.text-only .designs{margin:8px 0 0}
+.text-only .designs input{position:absolute;opacity:0}
+.text-only textarea{margin-top:0}
+[hidden]{display:none!important}
+main.text{justify-content:center}
